@@ -232,7 +232,7 @@ document.addEventListener('submit',async e=>{
   }
   if(id==='lgf'){
     const j=await api('login',{username:v('lgu'),password:$('#lgp').value});
-    if(j){await load();render();if(ME)toast('Welcome, '+ME.full_name+'.')}
+    if(j){tabMark();await load();render();if(ME)toast('Welcome, '+ME.full_name+'.')}
   }
   if(id==='uf')await act('add_user',{full_name:v('un'),username:v('uu'),password:$('#up').value},'Librarian account added');
   if(id==='pf'){const j=await api('change_password',{current:$('#pc').value,new:$('#pn').value});if(j){f.reset();toast('Your password was changed.')}}
@@ -254,4 +254,10 @@ document.addEventListener('submit',async e=>{
     if(await act('add_loan',{pid:$('#lp').value,bid:$('#lb').value,borrowed,due},'Loan saved'))$('#dlg').close();
   }
 });
-load().then(render);
+/* A freshly opened tab or window always starts at the login page (a refresh keeps you logged in). */
+const tabOpen=()=>{try{return !!sessionStorage.getItem('lib-open')}catch(e){return false}};
+const tabMark=()=>{try{sessionStorage.setItem('lib-open','1')}catch(e){}};
+(async()=>{
+  if(!tabOpen())await api('logout',{});
+  await load();render();
+})();
