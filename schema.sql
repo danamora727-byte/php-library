@@ -22,6 +22,7 @@ CREATE TABLE borrowers (
   name       VARCHAR(100) NOT NULL,
   student_id VARCHAR(20)  NOT NULL UNIQUE,            -- digits only, kept as text so leading zeros survive
   course     ENUM('BSIT','BSAIS','BS-PSYCH','BSBA','EDUC') NOT NULL,
+  email      VARCHAR(120) NULL,                       -- where overdue reminders are sent
   CONSTRAINT chk_student_id CHECK (student_id REGEXP '^[0-9]+$')
 );
 
@@ -33,6 +34,7 @@ CREATE TABLE loans (
   borrowed    DATE NOT NULL,
   due         DATE NOT NULL,
   returned    DATE NULL,                              -- NULL = still borrowed
+  last_reminded DATE NULL,                            -- last overdue email, to avoid sending twice a day
   CONSTRAINT fk_loan_borrower FOREIGN KEY (borrower_id) REFERENCES borrowers(id) ON DELETE SET NULL,
   CONSTRAINT fk_loan_book     FOREIGN KEY (book_id)     REFERENCES books(id)     ON DELETE SET NULL,
   CONSTRAINT chk_dates CHECK (due >= borrowed),
@@ -45,10 +47,13 @@ INSERT INTO books (id, title, author, copies) VALUES
   (3,'To Kill a Mockingbird','Harper Lee',2), (4,'The Great Gatsby','F. Scott Fitzgerald',2),
   (5,'Dune','Frank Herbert',2), (6,'Pride and Prejudice','Jane Austen',1);
 
-INSERT INTO borrowers (id, name, student_id, course) VALUES
-  (1,'Juan Dela Cruz','20230101','BSIT'), (2,'Maria Santos','20230102','EDUC'),
-  (3,'Jose Reyes','20220417','BSBA'),     (4,'Ana Cruz','20240233','BS-PSYCH'),
-  (5,'Luis Garcia','20240310','BSAIS');
+-- Sample emails are fake. Change one to your own address to test the reminders.
+INSERT INTO borrowers (id, name, student_id, course, email) VALUES
+  (1,'Juan Dela Cruz','20230101','BSIT','juan.delacruz@example.com'),
+  (2,'Maria Santos','20230102','EDUC','maria.santos@example.com'),
+  (3,'Jose Reyes','20220417','BSBA','jose.reyes@example.com'),
+  (4,'Ana Cruz','20240233','BS-PSYCH','ana.cruz@example.com'),
+  (5,'Luis Garcia','20240310','BSAIS','luis.garcia@example.com');
 
 INSERT INTO loans (borrower_id, book_id, borrowed, due, returned) VALUES
   (1,1, CURDATE() - INTERVAL 20 DAY, CURDATE() - INTERVAL 6 DAY,  CURDATE() - INTERVAL 10 DAY),

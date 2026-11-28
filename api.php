@@ -12,7 +12,7 @@ function fail(string $msg, int $code = 422): never { out(['error' => $msg], $cod
 try {
     require __DIR__ . '/db.php';
 } catch (Throwable $e) {
-    fail('Cannot connect to the database. Check db.php and that MySQL is running.', 500);
+    fail('Cannot connect to the database: ' . $e->getMessage(), 500);   // shows the real reason while you set things up
 }
 
 $action = $_GET['action'] ?? '';
@@ -41,7 +41,7 @@ function hasActiveLoan(PDO $pdo, string $col, int $id): bool {
 try {
     if ($action === 'all') {
         $books = $pdo->query('SELECT CAST(id AS CHAR) AS id, title, author, copies FROM books ORDER BY id')->fetchAll();
-        $people = $pdo->query('SELECT CAST(id AS CHAR) AS id, name, student_id AS sid, course FROM borrowers ORDER BY id')->fetchAll();
+        $people = $pdo->query('SELECT CAST(id AS CHAR) AS id, name, student_id AS sid, course, COALESCE(email, \'\') AS email FROM borrowers ORDER BY id')->fetchAll();
         // days late stop counting once the book is returned; fee = started weeks x rate
         $loans = $pdo->query(
             'SELECT CAST(id AS CHAR) AS id, CAST(borrower_id AS CHAR) AS pid, CAST(book_id AS CHAR) AS bid,
@@ -59,9 +59,10 @@ try {
 
     switch ($action) {
         case 'add_borrower':   // Add Borrower form: finds or creates the borrower and book, then records the loan
-            $name = $str('name'); $sid = $str('sid'); $course = $str('course'); $title = $str('title'); $author = $str('author');
+            $name = $str('name'); $sid = $str('sid'); $course = $str('course'); $email = $str('email'); $title = $str('title'); $author = $str('author');
             if ($name === '' || $sid === '' || $title === '' || $author === '') fail('Fill in the name, ID number, book title and author.');
             if (!preg_match('/^\d{1,20}$/', $sid)) fail('The ID number can only contain numbers.');
+            if ($email === '' || len($email) > 120 || !filter_var($email, FILTER_VALIDATE_EMAIL)) fail('Enter a valid email address.');
             if (!in_array($course, COURSES, true)) fail('Choose a course or program from the list.');
             if (len($name) > 100 || len($title) > 200 || len($author) > 150) fail('One of the fields is too long.');
 
@@ -77,9 +78,13 @@ try {
             if ($bookId && available($pdo, (int)$bookId) < 1) fail('All copies of that book are already lent out.');
 
             if (!$p) {
-                $pdo->prepare('INSERT INTO borrowers (name, student_id, course) VALUES (?,?,?)')->execute([$name, $sid, $course]);
+                $pdo->prepare('INSERT INTO borrowers (name, student_id, course, email) VALUES (?,?,?,?)')->execute([$name, $sid, $course, $email]);
                 $personId = (int)$pdo->lastInsertId();
-            } else { $personId = (int)$p['id']; }
+            } else {
+                $personId = (int)$p['id'];
+                // fill in the email for borrowers that were added before emails existed
+                $pdo->prepare("UPDATE borrowers SET email = ? WHERE id = ? AND (email IS NULL OR email = '')")->execute([$email, $personId]);
+            }
             if (!$bookId) {
                 $pdo->prepare('INSERT INTO books (title, author, copies) VALUES (?,?,1)')->execute([$title, $author]);
                 $bookId = (int)$pdo->lastInsertId();
@@ -111,6 +116,18 @@ try {
             $pdo->prepare('INSERT INTO loans (borrower_id, book_id, borrowed, due) VALUES (?,?,?,?)')->execute([$pid, $bid, $borrowed, $due]);
             $pdo->commit();
             out(['ok' => true]);
+
+        case 'send_reminder':      // "Send reminder" button on one overdue row
+            require __DIR__ . '/mailer.php';
+            $r = sendOverdueReminder($pdo, (int)($in['id'] ?? 0));
+            $r['ok'] ? out(['ok' => true, 'msg' => $r['msg']]) : fail($r['msg']);
+
+        case 'send_all_reminders': // "Email all overdue" button
+            require __DIR__ . '/mailer.php';
+            $ids = $pdo->query('SELECT id FROM loans WHERE returned IS NULL AND due < CURDATE() AND borrower_id IS NOT NULL')->fetchAll(PDO::FETCH_COLUMN);
+            $sent = 0; $skipped = 0;
+            foreach ($ids as $id) { sendOverdueReminder($pdo, (int)$id)['ok'] ? $sent++ : $skipped++; }
+            out(['ok' => true, 'msg' => "Reminders done: $sent sent, $skipped skipped (no email, already reminded today, or failed)."]);
 
         case 'return_loan':
             $pdo->prepare('UPDATE loans SET returned = CURDATE() WHERE id = ? AND returned IS NULL')->execute([(int)($in['id'] ?? 0)]);

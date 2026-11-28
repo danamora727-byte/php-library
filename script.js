@@ -6,7 +6,8 @@ user:'<circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 4-6 8-6s8 2 8 6"/>',
 catalog:'<path d="M5 3h10a3 3 0 0 1 3 3v15H8a3 3 0 0 1-3-3z"/><path d="M5 18a3 3 0 0 1 3-3h10"/>',
 trash:'<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/>',
 check:'<path d="M5 12l5 5 9-10"/>',
-plus:'<path d="M12 5v14M5 12h14"/>'};
+plus:'<path d="M12 5v14M5 12h14"/>',
+mail:'<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/>'};
 const ic=n=>`<svg viewBox="0 0 24 24">${I[n]}</svg>`;
 const $=s=>document.querySelector(s);
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -25,7 +26,7 @@ async function api(action,data){
   return j;
 }
 async function load(){const j=await api('all');if(j)S=j;return !!j}
-async function act(action,data,msg){const j=await api(action,data);if(!j)return false;await load();render();if(msg)toast(msg);return true}
+async function act(action,data,msg){const j=await api(action,data);if(!j)return false;await load();render();if(msg)toast(msg===true?j.msg:msg);return true}
 const book=id=>S.books.find(x=>x.id===id)||{title:'(removed book)',author:'-',copies:0};
 const person=id=>S.people.find(x=>x.id===id)||{name:'(removed borrower)'};
 const isActive=l=>!l.returned;
@@ -48,11 +49,12 @@ function vHome(){
   const od=S.loans.filter(late).sort((a,b)=>a.due<b.due?-1:1);
   const stats=[['Book titles',S.books.length],['Active loans',S.loans.filter(isActive).length],['Overdue',od.length],['Borrowers',S.people.length]];
   const rows=od.map(l=>{const b=book(l.bid),d=Math.round((new Date(iso(0))-new Date(l.due))/864e5);
-    return `<tr><td>${esc(person(l.pid).name)}</td><td>${esc(b.title)}</td><td>${l.due} <span class="badge bad">${d} day${d>1?'s':''} late</span></td><td>${weeksLate(l)} week${weeksLate(l)>1?'s':''}</td><td class="fee">${peso(fee(l))}</td><td class="act"><button class="btn sm" data-a="ret" data-id="${l.id}">${ic('check')}Mark returned</button></td></tr>`}).join('');
+    return `<tr><td>${esc(person(l.pid).name)}</td><td>${esc(b.title)}</td><td>${l.due} <span class="badge bad">${d} day${d>1?'s':''} late</span></td><td>${weeksLate(l)} week${weeksLate(l)>1?'s':''}</td><td class="fee">${peso(fee(l))}</td><td class="act"><button class="btn sm ghost" data-a="mail" data-id="${l.id}">${ic('mail')}Send reminder</button> <button class="btn sm" data-a="ret" data-id="${l.id}">${ic('check')}Mark returned</button></td></tr>`}).join('');
   return `<h1>Dashboard</h1><p class="sub">A quick look at what is happening in your library today.</p>
   <div class="stats">${stats.map(([k,v])=>`<div class="card stat"><b>${v}</b><span>${k}</span></div>`).join('')}</div>
   <h2>Overdue loans and penalty fees</h2>
   <p class="note">Penalty is ${peso(RATE)} for every week a book is late, counting each week that has started. It keeps growing until the book is returned.</p>
+  ${od.length?`<div class="tools"><button class="btn sm" data-a="mailall">${ic('mail')}Email all overdue</button></div>`:''}
   <div class="tw"><table><thead><tr><th>Borrower</th><th>Book Title</th><th>Due Date</th><th>Weeks Late</th><th>Penalty</th><th></th></tr></thead><tbody>${rows||'<tr><td colspan="6" class="empty">No overdue loans. Everything is on schedule.</td></tr>'}</tbody></table></div>`;
 }
 
@@ -74,17 +76,18 @@ function vAdd(){
   <form id="bf" class="card form" autocomplete="off">
     <label for="n">Full Name</label><input id="n" required placeholder="Enter full name">
     <label for="s">Student/ID Number</label><input id="s" required inputmode="numeric" pattern="[0-9]+" title="Numbers only" placeholder="Enter student or ID number (numbers only)">
+    <label for="em">Email</label><input id="em" type="email" required maxlength="120" placeholder="Enter student email address">
     <label for="c">Course / Program</label><select id="c" required><option value="" disabled selected>Select course / program</option>${COURSES.map(c=>`<option value="${c}">${c}</option>`).join('')}</select>
     <label for="bt">Book Title</label><input id="bt" list="bk" required placeholder="Enter the book being borrowed"><datalist id="bk">${S.books.map(b=>`<option value="${esc(b.title)}">`).join('')}</datalist>
     <label for="ba">Author</label><input id="ba" required placeholder="Enter the author name">
     <button class="btn">Add Borrower</button>
   </form>
   <h2>Registered borrowers</h2>
-  <div class="tw"><table><thead><tr><th>Name</th><th>Student/ID</th><th>Course / Program</th><th>Currently borrowing</th><th></th></tr></thead><tbody id="pl"></tbody></table></div>`;
+  <div class="tw"><table><thead><tr><th>Name</th><th>Student/ID</th><th>Course / Program</th><th>Email</th><th>Currently borrowing</th><th></th></tr></thead><tbody id="pl"></tbody></table></div>`;
 }
 const cur=p=>S.loans.filter(l=>l.pid===p.id&&isActive(l)).map(l=>{const b=book(l.bid);return esc(b.title)+' <span class="mut">by '+esc(b.author)+'</span>'}).join('<br>')||'-';
 function peopleRows(){
-  $('#pl').innerHTML=S.people.length?S.people.map(p=>`<tr><td>${esc(p.name)}</td><td>${esc(p.sid)}</td><td class="mut">${esc(p.course||'-')}</td><td>${cur(p)}</td><td class="act"><button class="btn sm ghost danger" title="Delete borrower" aria-label="Delete borrower" data-a="dp" data-id="${p.id}">${ic('trash')}</button></td></tr>`).join(''):'<tr><td colspan="5" class="empty">No borrowers yet. Add one with the form above.</td></tr>';
+  $('#pl').innerHTML=S.people.length?S.people.map(p=>`<tr><td>${esc(p.name)}</td><td>${esc(p.sid)}</td><td class="mut">${esc(p.course||'-')}</td><td class="mut">${esc(p.email||'-')}</td><td>${cur(p)}</td><td class="act"><button class="btn sm ghost danger" title="Delete borrower" aria-label="Delete borrower" data-a="dp" data-id="${p.id}">${ic('trash')}</button></td></tr>`).join(''):'<tr><td colspan="6" class="empty">No borrowers yet. Add one with the form above.</td></tr>';
 }
 
 function vCat(){
@@ -133,6 +136,8 @@ document.addEventListener('click',async e=>{
   const a=el.dataset.a,id=el.dataset.id;
   if(a==='new')return openLoan();
   if(a==='close')return $('#dlg').close();
+  if(a==='mail')return act('send_reminder',{id},true);
+  if(a==='mailall'){if(!confirm('Email every student who has an overdue book?'))return;return act('send_all_reminders',{},true)}
   if(a==='ret')return act('return_loan',{id},'Book returned');
   if(a==='dl'){if(!confirm('Delete this loan record? This cannot be undone.'))return;return act('delete_loan',{id},'Loan deleted')}
   if(a==='dp'){if(S.loans.some(l=>l.pid===id&&isActive(l)))return toast('This borrower still has books out.');if(!confirm('Delete this borrower? Their loan history will remain.'))return;return act('delete_borrower',{id},'Borrower deleted')}
@@ -150,9 +155,10 @@ document.addEventListener('input',e=>{
 document.addEventListener('submit',async e=>{
   e.preventDefault();const f=e.target,id=f.id,v=x=>$('#'+x).value.trim();
   if(id==='bf'){
-    const d={name:v('n'),sid:v('s'),course:v('c'),title:v('bt'),author:v('ba')};
+    const d={name:v('n'),sid:v('s'),course:v('c'),email:v('em'),title:v('bt'),author:v('ba')};
     if(!d.name||!d.sid||!d.title||!d.author)return toast('Fill in the name, ID number, book title and author.');
     if(!/^\d+$/.test(d.sid))return toast('The ID number can only contain numbers.');
+    if(!/^\S+@\S+\.\S+$/.test(d.email))return toast('Enter a valid email address.');
     if(!COURSES.includes(d.course))return toast('Choose a course or program from the list.');
     if(await act('add_borrower',d,d.name+' is now borrowing '+d.title))$('#n').focus();
   }
