@@ -5,6 +5,7 @@ CREATE DATABASE IF NOT EXISTS library_system
   CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
 USE library_system;
 
+DROP TABLE IF EXISTS users;
 DROP TABLE IF EXISTS loans;
 DROP TABLE IF EXISTS borrowers;
 DROP TABLE IF EXISTS books;
@@ -39,6 +40,19 @@ CREATE TABLE loans (
   CONSTRAINT fk_loan_book     FOREIGN KEY (book_id)     REFERENCES books(id)     ON DELETE SET NULL,
   CONSTRAINT chk_dates CHECK (due >= borrowed),
   INDEX idx_active (book_id, returned)
+);
+
+-- Login accounts. Empty on purpose: create the super admin by opening setup_admin.php in the browser.
+CREATE TABLE users (
+  id            INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  username      VARCHAR(40)  NOT NULL UNIQUE,
+  full_name     VARCHAR(100) NOT NULL,
+  password_hash VARCHAR(255) NOT NULL,                  -- never the real password, only a one-way hash
+  role          ENUM('superadmin','librarian') NOT NULL DEFAULT 'librarian',
+  created_at    TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  -- the database itself guarantees there can only ever be ONE super admin
+  super_flag    TINYINT GENERATED ALWAYS AS (IF(role = 'superadmin', 1, NULL)) VIRTUAL,
+  UNIQUE KEY one_super_admin (super_flag)
 );
 
 -- Sample data
