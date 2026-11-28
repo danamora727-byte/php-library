@@ -1,0 +1,5 @@
+# Block direct browser access to private files.
+# The PHP code can still read them; only visitors typing the address are refused.
+<FilesMatch "\.(sql|txt|md|log)$|^(db|mailer|mail_config|mail_config\.example)\.php$|^\.gitignore$">
+    Require all denied
+</FilesMatch>

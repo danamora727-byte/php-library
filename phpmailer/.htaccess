@@ -1,0 +1,2 @@
+# Nobody should open the mail library files directly in a browser.
+Require all denied
